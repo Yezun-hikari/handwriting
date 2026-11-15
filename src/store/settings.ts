@@ -4,7 +4,7 @@ import { DEFAULT_PAPER, isPaperId, type PaperId } from '../types.ts';
 import { DB_LIMITS, jsonBytes, validChar } from './validate.ts';
 
 /**
- * UI settings. The *roaming* part (ligature list, right gap, stroke widths, paper) belongs to the handwriting and follows a
+ * UI settings. The *roaming* part (ligature list, right gap, stroke widths, spacing, paper) belongs to the handwriting and follows a
  * registered account (table handwriting_settings); per-device things (input mode: Pencil vs. finger) stay local.
  * localStorage is always the working copy, so loadSettings() stays synchronous.
  */
@@ -15,6 +15,10 @@ export interface RoamingSettings {
   /** Convert page: stroke widths in mm. */
   headingWidthMm: number;
   bodyWidthMm: number;
+  /** Convert page: extra gap between letters, glyph units (pitch). */
+  letterSpacing: number;
+  /** Convert page: factor on the automatic word gap (1 = as derived from the glyphs). */
+  wordSpacingScale: number;
   /** Convert page: paper template. */
   paper: PaperId;
 }
@@ -25,7 +29,7 @@ export interface LocalSettings {
 
 export type Settings = RoamingSettings & LocalSettings;
 
-export const ROAMING_KEYS = ['ligatures', 'rightGap', 'headingWidthMm', 'bodyWidthMm', 'paper'] as const satisfies readonly (keyof RoamingSettings)[];
+export const ROAMING_KEYS = ['ligatures', 'rightGap', 'headingWidthMm', 'bodyWidthMm', 'letterSpacing', 'wordSpacingScale', 'paper'] as const satisfies readonly (keyof RoamingSettings)[];
 
 export const SETTINGS_KEY = 'handwriting-settings';
 
@@ -35,6 +39,8 @@ export const DEFAULT_SETTINGS: Settings = {
   inputMode: 'auto',
   headingWidthMm: 0.7,
   bodyWidthMm: 0.35,
+  letterSpacing: 0,
+  wordSpacingScale: 1,
   paper: DEFAULT_PAPER,
 };
 
@@ -42,6 +48,11 @@ export const MAX_LIGATURES = 40;
 /** Stroke widths on the convert page, mm. */
 export const PEN_MIN_MM = 0.1;
 export const PEN_MAX_MM = 2;
+/** Spacing on the convert page: letter gap in glyph units, word gap as a factor. */
+export const LETTER_SPACING_MIN = -0.1;
+export const LETTER_SPACING_MAX = 0.3;
+export const WORD_SCALE_MIN = 0.5;
+export const WORD_SCALE_MAX = 2;
 
 /** Clamps a pen width to {@link PEN_MIN_MM}..{@link PEN_MAX_MM}; non-numbers give `fallback`. */
 export function clampPenMm(v: unknown, fallback: number): number {
@@ -67,6 +78,8 @@ export function parseRoaming(v: unknown): Partial<RoamingSettings> {
   if (inRange(o.rightGap, 0, 0.6)) out.rightGap = o.rightGap;
   if (inRange(o.headingWidthMm, PEN_MIN_MM, PEN_MAX_MM)) out.headingWidthMm = o.headingWidthMm;
   if (inRange(o.bodyWidthMm, PEN_MIN_MM, PEN_MAX_MM)) out.bodyWidthMm = o.bodyWidthMm;
+  if (inRange(o.letterSpacing, LETTER_SPACING_MIN, LETTER_SPACING_MAX)) out.letterSpacing = o.letterSpacing;
+  if (inRange(o.wordSpacingScale, WORD_SCALE_MIN, WORD_SCALE_MAX)) out.wordSpacingScale = o.wordSpacingScale;
   if (isPaperId(o.paper)) out.paper = o.paper;
   return out;
 }
@@ -79,6 +92,8 @@ export function sanitizeRoaming(s: RoamingSettings): RoamingSettings {
     rightGap: clamp(s.rightGap, 0, 0.6, d.rightGap),
     headingWidthMm: clampPenMm(s.headingWidthMm, d.headingWidthMm),
     bodyWidthMm: clampPenMm(s.bodyWidthMm, d.bodyWidthMm),
+    letterSpacing: clamp(s.letterSpacing, LETTER_SPACING_MIN, LETTER_SPACING_MAX, d.letterSpacing),
+    wordSpacingScale: clamp(s.wordSpacingScale, WORD_SCALE_MIN, WORD_SCALE_MAX, d.wordSpacingScale),
     paper: isPaperId(s.paper) ? s.paper : d.paper,
   };
 }
@@ -88,6 +103,8 @@ export const roamingOf = (s: Settings): RoamingSettings => ({
   rightGap: s.rightGap,
   headingWidthMm: s.headingWidthMm,
   bodyWidthMm: s.bodyWidthMm,
+  letterSpacing: s.letterSpacing,
+  wordSpacingScale: s.wordSpacingScale,
   paper: s.paper,
 });
 
@@ -121,6 +138,8 @@ export function loadSettings(): Settings {
     inputMode: o.inputMode === 'pen' || o.inputMode === 'any' || o.inputMode === 'auto' ? o.inputMode : d.inputMode,
     headingWidthMm: clamp(o.headingWidthMm, PEN_MIN_MM, PEN_MAX_MM, d.headingWidthMm),
     bodyWidthMm: clamp(o.bodyWidthMm, PEN_MIN_MM, PEN_MAX_MM, d.bodyWidthMm),
+    letterSpacing: clamp(o.letterSpacing, LETTER_SPACING_MIN, LETTER_SPACING_MAX, d.letterSpacing),
+    wordSpacingScale: clamp(o.wordSpacingScale, WORD_SCALE_MIN, WORD_SCALE_MAX, d.wordSpacingScale),
     paper: isPaperId(o.paper) ? o.paper : d.paper,
   };
 }
@@ -139,6 +158,8 @@ export function saveSettings(patch: Partial<Settings>): Settings {
   const next = { ...prev, ...patch };
   next.headingWidthMm = clampPenMm(next.headingWidthMm, prev.headingWidthMm);
   next.bodyWidthMm = clampPenMm(next.bodyWidthMm, prev.bodyWidthMm);
+  next.letterSpacing = clamp(next.letterSpacing, LETTER_SPACING_MIN, LETTER_SPACING_MAX, prev.letterSpacing);
+  next.wordSpacingScale = clamp(next.wordSpacingScale, WORD_SCALE_MIN, WORD_SCALE_MAX, prev.wordSpacingScale);
   write(next);
   if (roamingSink && !sameRoaming(roamingOf(prev), roamingOf(next))) roamingSink(roamingOf(next));
   return next;

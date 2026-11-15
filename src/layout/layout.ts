@@ -51,6 +51,8 @@ export interface LayoutOptions {
   letterSpacing?: number;
   /** Width of one space, glyph units (default: " " glyph advance, else derived from advances). */
   wordSpacing?: number;
+  /** Factor on the word gap (default 1). */
+  wordSpacingScale?: number;
   /** Seed for all randomness (default 1). */
   seed?: number;
   /** Jitter amplitudes; partial objects are merged with the defaults. */
@@ -298,8 +300,9 @@ export function layoutText(text: string, glyphs: Glyph[], opts: LayoutOptions = 
   const spaceGlyphs = index.get(' ');
   const advances = all.filter((g) => Array.from(g.char).length === 1 && g.char !== ' ').map((g) => g.advance);
   const wordSpacing =
-    opts.wordSpacing ??
-    (spaceGlyphs ? median(spaceGlyphs.map((g) => g.advance)) : Math.max(0.25, median(advances) * 1.4 || 0.4));
+    (opts.wordSpacing ??
+      (spaceGlyphs ? median(spaceGlyphs.map((g) => g.advance)) : Math.max(0.25, median(advances) * 1.4 || 0.4))) *
+    (opts.wordSpacingScale ?? 1);
   const ascent = Math.min(1.5, Math.max(0.5, ascentOf(all) || 0.75));
   /** Heading needs this many free ruled lines above its baseline line (unless at page top). */
   const headingLinesAbove = Math.max(0, Math.ceil(ascent * headingScaleRel - 1e-6) - 1);

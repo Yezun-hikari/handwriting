@@ -70,11 +70,17 @@ describe('pen widths', () => {
     expect(loadSettings().headingWidthMm).toBe(2);
     expect(sink).toHaveBeenCalledWith(expect.objectContaining({ headingWidthMm: 2 }));
   });
+  it('spacing settings roam, are clamped, and drop out of range from the account', () => {
+    const s = saveSettings({ letterSpacing: 5, wordSpacingScale: 1.5 });
+    expect(s).toMatchObject({ letterSpacing: 0.3, wordSpacingScale: 1.5 });
+    expect(loadSettings()).toMatchObject({ letterSpacing: 0.3, wordSpacingScale: 1.5 });
+    expect(parseRoaming({ letterSpacing: -0.05, wordSpacingScale: 9 })).toEqual({ letterSpacing: -0.05 });
+  });
   it('the account store saves sanitized settings that fit the table', async () => {
     const db = new FakeDb();
     const st = new SupabaseSettingsStore(db.client(), 'u1');
-    await st.save({ ligatures: ['sch', 'abcdefghi'], rightGap: 0.1, headingWidthMm: 7, bodyWidthMm: 0.05, paper: 'nope' as never });
-    expect(db.rows(SETTINGS_TABLE)[0].settings).toEqual({ ligatures: ['sch'], rightGap: 0.1, headingWidthMm: 2, bodyWidthMm: 0.1, paper: 'ruled-yellow' });
-    expect(fitsAccountSettings(sanitizeRoaming({ ligatures: [], rightGap: 0, headingWidthMm: 1, bodyWidthMm: 1, paper: 'wide-white' }))).toBe(true);
+    await st.save({ ligatures: ['sch', 'abcdefghi'], rightGap: 0.1, headingWidthMm: 7, bodyWidthMm: 0.05, letterSpacing: 1, wordSpacingScale: 0.1, paper: 'nope' as never });
+    expect(db.rows(SETTINGS_TABLE)[0].settings).toEqual({ ligatures: ['sch'], rightGap: 0.1, headingWidthMm: 2, bodyWidthMm: 0.1, letterSpacing: 0.3, wordSpacingScale: 0.5, paper: 'ruled-yellow' });
+    expect(fitsAccountSettings(sanitizeRoaming({ ligatures: [], rightGap: 0, headingWidthMm: 1, bodyWidthMm: 1, letterSpacing: 0, wordSpacingScale: 1, paper: 'wide-white' }))).toBe(true);
   });
 });

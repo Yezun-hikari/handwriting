@@ -11,7 +11,7 @@ import { MAX_TEXT_CHARS, previewDelay, previewPrefix, PREVIEW_CHARS } from './co
 const glyphs = makeSyntheticGlyphs(1);
 const template = readBytes(TEMPLATE_URL);
 const longText = (n: number) => 'Ein Satz mit einigen Wörtern für die Seite. '.repeat(Math.ceil(n / 44)).slice(0, n);
-const req = (text: string) => ({ text, glyphs, headingWidthMm: 0.7, bodyWidthMm: 0.35, paper: 'ruled-yellow' as const, template });
+const req = (text: string) => ({ text, glyphs, headingWidthMm: 0.7, bodyWidthMm: 0.35, letterSpacing: 0, wordSpacingScale: 1, paper: 'ruled-yellow' as const, template });
 
 describe('text limits and preview', () => {
   it('limits text to a sane size and previews only a prefix', () => {

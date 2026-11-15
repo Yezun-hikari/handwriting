@@ -40,6 +40,18 @@ function markerGlyphs(keys: string[], variants = 1): Glyph[] {
 const markerKey = (s: PageStroke, keys: string[]) => keys[Math.floor((s.points.length - 2) / 10)];
 const markerVariant = (s: PageStroke) => (s.points.length - 2) % 10;
 
+describe('spacing options', () => {
+  const xs = (o: LayoutOptions) => layoutText('ll ll', glyphs, flat(o)).doc.pages[0].strokes.map((s) => bbox([s]).minX);
+  it('letterSpacing widens the gap between letters, wordSpacingScale the gap between words', () => {
+    const base = xs({});
+    const wide = xs({ letterSpacing: 0.2 });
+    expect(wide[1] - wide[0]).toBeCloseTo(base[1] - base[0] + 0.2 * P.pitch, 2);
+    const words = xs({ wordSpacingScale: 2 });
+    expect(words[1] - words[0]).toBeCloseTo(base[1] - base[0], 2);
+    expect(words[2] - words[1]).toBeGreaterThan(base[2] - base[1] + 0.1 * P.pitch);
+  });
+});
+
 describe('layoutText basics', () => {
   it('places strokes on the first ruled line with body width and ink colour', () => {
     const { doc, missing, stats } = layoutText('l', glyphs, flat());

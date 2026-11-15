@@ -1,5 +1,15 @@
 import { allGlyphs, describeStoreError, ensureLoaded } from '../store/index.ts';
-import { clampPenMm, loadSettings, PEN_MAX_MM, PEN_MIN_MM, saveSettings } from '../store/settings.ts';
+import {
+  clampPenMm,
+  LETTER_SPACING_MAX,
+  LETTER_SPACING_MIN,
+  loadSettings,
+  PEN_MAX_MM,
+  PEN_MIN_MM,
+  saveSettings,
+  WORD_SCALE_MAX,
+  WORD_SCALE_MIN,
+} from '../store/settings.ts';
 import { isPaperId, PAPERS, type DocumentContent, type PaperId } from '../types.ts';
 import { progressFraction, progressText, type BuildProgress } from './convert-build.ts';
 import { convertDeps, type ConvertDeps, type ConvertOptions } from './convert-deps.ts';
@@ -53,6 +63,11 @@ export function createConvertScreen(deps: ConvertDeps = convertDeps): Screen {
         h('input', { type: 'number', id, min: PEN_MIN_MM, max: PEN_MAX_MM, step: 0.05, value: v, inputmode: 'decimal' });
       const headW = numInput('head-w', s.headingWidthMm);
       const bodyW = numInput('body-w', s.bodyWidthMm);
+      // Spacing inputs show percent: letter gap as % of the line pitch, word gap as % of the automatic gap.
+      const pctInput = (id: string, v: number, lo: number, hi: number, step: number): HTMLInputElement =>
+        h('input', { type: 'number', id, min: Math.round(lo * 100), max: Math.round(hi * 100), step, value: Math.round(v * 100), inputmode: 'numeric' });
+      const letterSp = pctInput('letter-sp', s.letterSpacing, LETTER_SPACING_MIN, LETTER_SPACING_MAX, 1);
+      const wordSp = pctInput('word-sp', s.wordSpacingScale, WORD_SCALE_MIN, WORD_SCALE_MAX, 5);
       const paperSel = h('select', { id: 'paper' });
       for (const [id, p] of Object.entries(PAPERS)) paperSel.append(h('option', { value: id, selected: id === s.paper }, p.label));
 
@@ -93,6 +108,8 @@ export function createConvertScreen(deps: ConvertDeps = convertDeps): Screen {
               h('label', { for: 'paper', class: 'paper-option' }, h('span', { class: 'eyebrow', text: 'Papier' }), paperSel),
               h('label', { for: 'head-w' }, h('span', { class: 'eyebrow' }, 'Stiftbreite Überschrift', h('span', { class: 'sr-only', text: ' (mm)' })), h('span', { class: 'unit-input' }, headW, h('span', { class: 'unit', 'aria-hidden': 'true', text: 'mm' }))),
               h('label', { for: 'body-w' }, h('span', { class: 'eyebrow' }, 'Stiftbreite Text', h('span', { class: 'sr-only', text: ' (mm)' })), h('span', { class: 'unit-input' }, bodyW, h('span', { class: 'unit', 'aria-hidden': 'true', text: 'mm' }))),
+              h('label', { for: 'letter-sp', title: 'Zusätzlicher Abstand zwischen Buchstaben, in % der Zeilenhöhe' }, h('span', { class: 'eyebrow' }, 'Zeichenabstand', h('span', { class: 'sr-only', text: ' (% der Zeilenhöhe)' })), h('span', { class: 'unit-input' }, letterSp, h('span', { class: 'unit', 'aria-hidden': 'true', text: '%' }))),
+              h('label', { for: 'word-sp', title: '100 % = Abstand wie aus deiner Schrift ermittelt' }, h('span', { class: 'eyebrow' }, 'Wortabstand', h('span', { class: 'sr-only', text: ' (%)' })), h('span', { class: 'unit-input' }, wordSp, h('span', { class: 'unit', 'aria-hidden': 'true', text: '%' }))),
             ),
             msg,
             missingEl,
@@ -120,6 +137,8 @@ export function createConvertScreen(deps: ConvertDeps = convertDeps): Screen {
       const widths = (): ConvertOptions => ({
         headingWidthMm: clampPenMm(headW.value, s.headingWidthMm),
         bodyWidthMm: clampPenMm(bodyW.value, s.bodyWidthMm),
+        letterSpacing: pct(letterSp.value, s.letterSpacing, LETTER_SPACING_MIN, LETTER_SPACING_MAX),
+        wordSpacingScale: pct(wordSp.value, s.wordSpacingScale, WORD_SCALE_MIN, WORD_SCALE_MAX),
         paper: paper(),
       });
 
@@ -309,11 +328,13 @@ export function createConvertScreen(deps: ConvertDeps = convertDeps): Screen {
         saveSettings({ paper: paper() });
         run();
       });
-      for (const inp of [headW, bodyW])
+      for (const inp of [headW, bodyW, letterSp, wordSp])
         inp.addEventListener('change', () => {
           const o = widths();
           headW.value = String(o.headingWidthMm);
           bodyW.value = String(o.bodyWidthMm);
+          letterSp.value = String(Math.round(o.letterSpacing * 100));
+          wordSp.value = String(Math.round(o.wordSpacingScale * 100));
           saveSettings(o);
           run();
         });
@@ -329,6 +350,12 @@ export function createConvertScreen(deps: ConvertDeps = convertDeps): Screen {
       };
     },
   };
+}
+
+/** Percent input → fraction clamped to lo..hi; empty / non-numbers give `fallback`. */
+function pct(v: string, fallback: number, lo: number, hi: number): number {
+  const n = v.trim() === '' ? NaN : Number(v) / 100;
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
 }
 
 function fileName(text: string): string {

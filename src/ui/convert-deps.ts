@@ -12,6 +12,8 @@ import { buildGoodnotesFile, type BuildProgress, type BuildRequest, type WorkerR
 export interface ConvertOptions {
   headingWidthMm: number;
   bodyWidthMm: number;
+  letterSpacing: number;
+  wordSpacingScale: number;
   paper: PaperId;
 }
 
@@ -92,7 +94,7 @@ export function buildInWorker(
 
 export const convertDeps: ConvertDeps = {
   layout: (text, glyphs, opts) => {
-    const r = layoutText(text, glyphs, { headingWidthMm: opts.headingWidthMm, bodyWidthMm: opts.bodyWidthMm, paper: PAPERS[opts.paper] });
+    const r = layoutText(text, glyphs, { headingWidthMm: opts.headingWidthMm, bodyWidthMm: opts.bodyWidthMm, letterSpacing: opts.letterSpacing, wordSpacingScale: opts.wordSpacingScale, paper: PAPERS[opts.paper] });
     return { doc: r.doc, missing: r.missing };
   },
   measure: (text, glyphs, opts) => {
