@@ -3,7 +3,7 @@
  * store selection (see src/account/controller.ts), upload dialog and error notices.
  * No own login form: the chip links to the account page, which returns here after signing in.
  */
-import { accountUrl, currentUser, getClient, isConfigured, loginUrl, onAuthChange, ready, type AuthUser } from '@yezun/konto';
+import { accountUrl, getClient, isConfigured, loginUrl, onAuthChange, ready, refreshUser, toAuthUser, type AuthUser } from '@yezun/konto';
 import { AccountController, chipLabel, storageHintText, type AccountState, type MergeDecision } from '../account/controller.ts';
 import { LocalGlyphStore } from '../store/local.ts';
 import type { MergePlan } from '../store/merge.ts';
@@ -30,6 +30,8 @@ function fillHint(el: HTMLElement, s: AccountState): void {
   el.dataset.status = s.status;
   if (s.status === 'guest' || s.status === 'signedOut') {
     el.append(' ', h('a', { href: loginUrl(), text: s.status === 'guest' ? 'Jetzt registrieren' : 'Anmelden oder registrieren' }));
+  } else if (s.status === 'pending') {
+    el.append(' ', h('a', { href: accountUrl(), text: 'Zur Konto-Seite' }));
   }
 }
 
@@ -45,6 +47,9 @@ function renderChip(s: AccountState): void {
   } else if (s.status === 'registered') {
     chip.href = accountUrl();
     chip.title = `Angemeldet als ${s.username} – Konto verwalten`;
+  } else if (s.status === 'pending') {
+    chip.href = accountUrl();
+    chip.title = storageHintText(s);
   } else {
     chip.href = loginUrl();
     chip.title = s.status === 'guest' ? 'Gast-Sitzung – registrieren, um die Schrift im Konto zu speichern' : 'Anmelden oder registrieren';
@@ -134,21 +139,13 @@ export function askMerge(plan: MergePlan, username: string): Promise<MergeDecisi
 }
 
 // ---------- start ----------
-/** Same mapping as the SDK's currentUser(), but read fresh from the stored session. */
-function toUser(session: { user?: { id: string; is_anonymous?: boolean; email?: string } } | null): AuthUser | null {
-  const u = session?.user;
-  if (!u) return null;
-  const isGuest = u.is_anonymous === true || !u.email;
-  return { id: u.id, isGuest, username: isGuest ? null : (u.email ?? '').split('@')[0] };
-}
-
 /** The SDK's stored session (supabase-js format), for when it cannot be refreshed offline. */
 const SESSION_KEY = 'yezun-games-auth';
 
 function storedSessionUser(): AuthUser | null {
   try {
     const raw = localStorage.getItem(SESSION_KEY);
-    return raw ? toUser(JSON.parse(raw) as Parameters<typeof toUser>[0]) : null;
+    return raw ? toAuthUser((JSON.parse(raw) as { user?: Parameters<typeof toAuthUser>[0] }).user) : null;
   } catch {
     return null;
   }
@@ -156,13 +153,12 @@ function storedSessionUser(): AuthUser | null {
 
 async function readUser(): Promise<AuthUser | null> {
   await ready;
-  let session: Parameters<typeof toUser>[0] = null;
+  let user: AuthUser | null = null;
   try {
-    session = (await getClient().auth.getSession()).data.session;
+    user = toAuthUser((await getClient().auth.getSession()).data.session?.user);
   } catch {
     /* offline refresh failure: handled below */
   }
-  const user = toUser(session) ?? (session ? currentUser() : null);
   // Offline an expired access token cannot be refreshed, so getSession() reports none although the session is still
   // stored (supabase-js keeps it on network errors). Stay signed in to that account to show its offline copy.
   return user ?? (navigator.onLine === false ? storedSessionUser() : null);
@@ -187,6 +183,7 @@ export function startAccount(opts: { onSettingsApplied: () => void }): AccountCo
     settings: { current: () => roamingOf(loadSettings()), apply: applyRoaming, setSink: setRoamingSink },
     askMerge: (plan) => askMerge(plan, c.current.username ?? ''),
     memory: localStorage,
+    signedOut: (id) => navigator.onLine !== false && storedSessionUser()?.id !== id,
     onState,
     onSettingsApplied: opts.onSettingsApplied,
     notify: notice,
@@ -198,7 +195,12 @@ export function startAccount(opts: { onSettingsApplied: () => void }): AccountCo
     // Coming back from the account page (bfcache), another tab signing in/out, or the tab becoming visible again.
     window.addEventListener('pageshow', (e) => e.persisted && void c.refresh());
     window.addEventListener('storage', (e) => (e.key === null || e.key.startsWith('yezun-games-auth')) && void c.refresh());
-    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void c.refresh());
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      // The email may have been confirmed on another device: only a new token shows it (reported via onAuthChange).
+      if (c.current.status === 'pending') void refreshUser().catch(() => {});
+      else void c.refresh();
+    });
   }
   return c;
 }

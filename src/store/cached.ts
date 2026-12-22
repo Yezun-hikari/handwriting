@@ -4,7 +4,21 @@ import { LocalGlyphStore, type KeyValueStorage } from './local.ts';
 import type { GlyphStore } from './types.ts';
 
 /** localStorage key of the offline copy of an account's glyphs. */
-export const accountCacheKey = (userId: string): string => `handwriting-glyphs-account-${userId}`;
+const CACHE_PREFIX = 'handwriting-glyphs-account-';
+export const accountCacheKey = (userId: string): string => CACHE_PREFIX + userId;
+
+/** Storage whose keys can be listed (window.localStorage, or a fake in tests). */
+export type AccountStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>;
+
+/** Users whose glyphs have an offline copy in this browser. */
+export function cachedAccounts(storage: AccountStorage): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < storage.length; i++) {
+    const k = storage.key(i);
+    if (k?.startsWith(CACHE_PREFIX)) out.push(k.slice(CACHE_PREFIX.length));
+  }
+  return out;
+}
 
 /** A glyph store that can also upload many glyphs at once (the account). */
 export interface AccountGlyphStore extends GlyphStore {

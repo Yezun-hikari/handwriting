@@ -12,10 +12,17 @@ class Mem {
   m = new Map<string, string>();
   getItem = (k: string) => this.m.get(k) ?? null;
   setItem = (k: string, v: string) => void this.m.set(k, v);
+  removeItem = (k: string) => void this.m.delete(k);
+  key = (i: number) => [...this.m.keys()][i] ?? null;
+  get length() {
+    return this.m.size;
+  }
 }
 const g = (char: string, variant: number, x = 0.2) => ({ char, variant, strokes: [[{ x: 0, y: 0 }, { x, y: -0.4 }]], advance: 0.3 });
-const REG: AuthUser = { id: 'u1', username: 'anna', isGuest: false };
-const GUEST: AuthUser = { id: 'g1', username: null, isGuest: true };
+const REG: AuthUser = { id: 'u1', username: 'anna', isGuest: false, provider: 'password', needsUsername: false, emailVerified: true, status: 'active' };
+const GUEST: AuthUser = { id: 'g1', username: null, isGuest: true, provider: 'anonymous', needsUsername: false, emailVerified: false, status: 'guest' };
+const UNVERIFIED: AuthUser = { ...REG, emailVerified: false, status: 'unverified' };
+const NAMELESS: AuthUser = { ...REG, username: null, provider: 'google', needsUsername: true };
 const DEFAULT_ROAMING: RoamingSettings = { ligatures: ['ch'], rightGap: 0.12, headingWidthMm: 0.7, bodyWidthMm: 0.35, letterSpacing: 0, wordSpacingScale: 1, paper: 'ruled-yellow' };
 
 function setup(opts: { configured?: boolean; user?: AuthUser | null; local?: ReturnType<typeof g>[]; decision?: MergeDecision } = {}) {
@@ -54,6 +61,7 @@ function setup(opts: { configured?: boolean; user?: AuthUser | null; local?: Ret
     },
     askMerge: async (plan) => (asked.push(plan), opts.decision ?? 'upload'),
     memory,
+    signedOut: () => true,
     onState: (s) => states.push(s.status),
     onSettingsApplied: vi.fn(),
     notify: (m, k) => void notes.push([k, m]),
@@ -81,6 +89,14 @@ describe('state & texts', () => {
     expect(storageHintText(stateFor(GUEST, true))).toMatch(/^Nur registrierte Konten/);
     expect(storageHintText(stateFor(null, true))).toMatch(/Nur registrierte Konten/);
   });
+  it('an account that is not usable yet says what is missing', () => {
+    expect(stateFor(UNVERIFIED, true)).toEqual({ status: 'pending', userId: 'u1', username: 'anna' });
+    expect(chipLabel(stateFor(UNVERIFIED, true))).toBe('anna (unbestätigt)');
+    expect(storageHintText(stateFor(UNVERIFIED, true))).toMatch(/^Bitte bestätige zuerst deine E-Mail-Adresse\./);
+    expect(stateFor(NAMELESS, true)).toEqual({ status: 'pending', userId: 'u1' });
+    expect(chipLabel(stateFor(NAMELESS, true))).toBe('Konto unvollständig');
+    expect(storageHintText(stateFor(NAMELESS, true))).toMatch(/^Bitte wähle zuerst einen Benutzernamen\./);
+  });
 });
 
 describe('store selection', () => {
@@ -98,6 +114,16 @@ describe('store selection', () => {
     expect(t.stores).toEqual([t.local, t.local]);
     expect(t.states).toEqual(['signedOut', 'guest']);
     expect(t.db.calls).toEqual([]); // guests never touch the server tables
+  });
+  it('unconfirmed account → local store, no server access; confirming it switches to the account', async () => {
+    const t = setup({ user: UNVERIFIED, local: [g('a', 0)], decision: 'later' });
+    await t.c.start();
+    expect(t.stores).toEqual([t.local]);
+    expect(t.db.calls).toEqual([]);
+    expect(t.asked).toHaveLength(0);
+    await t.login(REG);
+    expect(t.stores.at(-1)).toBeInstanceOf(CachedGlyphStore);
+    expect(t.asked).toHaveLength(1);
   });
   it('registered → Supabase store for that user; sign-out → back to local', async () => {
     const t = setup({ user: REG });
@@ -123,7 +149,7 @@ describe('store selection', () => {
     t.db.rows('handwriting_glyphs').push({ user_id: 'u1', ...g('a', 0) });
     await t.c.start();
     await t.login(null); // copy is dropped on sign-out …
-    expect(t.memory.getItem(accountCacheKey('u1'))).toBe('');
+    expect(t.memory.getItem(accountCacheKey('u1'))).toBeNull();
     await t.login(REG); // … and written again on the next online sign-in
     const asked = t.asked.length;
 
@@ -137,6 +163,27 @@ describe('store selection', () => {
     expect(off.notes[0]).toEqual(['info', expect.stringMatching(/^Offline:/)]);
     expect(off.asked).toHaveLength(0);
     expect(asked).toBeGreaterThan(0);
+  });
+  it('signed out on the account page → the copy is gone on the next visit, other data stays', async () => {
+    for (const user of [null, GUEST, { ...REG, id: 'u2' }]) {
+      const t = setup({ user });
+      t.memory.setItem(accountCacheKey('u1'), '[]');
+      t.memory.setItem(mergeMemoryKey('u1'), 'fp');
+      await t.c.start();
+      expect(t.memory.getItem(accountCacheKey('u1'))).toBeNull();
+      expect(t.memory.getItem(mergeMemoryKey('u1'))).toBe('fp');
+    }
+  });
+  it('the copy stays while it is not certain that the user signed out, and for the current user', async () => {
+    const t = setup({ user: null });
+    t.deps.signedOut = (id) => id !== 'u1'; // offline, or the session could not be refreshed but is still stored
+    t.memory.setItem(accountCacheKey('u1'), '[]');
+    t.memory.setItem(accountCacheKey('u2'), '[]');
+    await t.c.start();
+    expect(t.memory.getItem(accountCacheKey('u1'))).toBe('[]');
+    expect(t.memory.getItem(accountCacheKey('u2'))).toBeNull();
+    await t.login(REG);
+    expect(t.memory.getItem(accountCacheKey('u1'))).not.toBeNull();
   });
   it('load error in the account → German notice, no merge offer', async () => {
     const t = setup({ user: REG, local: [g('a', 0)] });
