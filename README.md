@@ -32,6 +32,7 @@ SDK `@yezun/konto`). Die App hat kein eigenes Login-Formular: Der Chip oben rech
 |---|---|---|
 | **Registriert** | Tabelle `handwriting_glyphs` im Konto – auf allen Geräten | Ligaturen, Abstand rechts, Strichbreiten in `handwriting_settings`; der Eingabemodus bleibt pro Gerät |
 | **Gast / nicht angemeldet** | nur in diesem Browser (`localStorage`) | nur in diesem Browser |
+| **Konto unbestätigt** (oder noch ohne Benutzernamen) | wie Gast, mit Hinweis und Link zur Konto-Seite | nur in diesem Browser |
 | **Ohne Konfiguration** (`VITE_SUPABASE_*` fehlt) | nur in diesem Browser | nur in diesem Browser |
 
 - **Nur registrierte Konten** können im Konto speichern (RLS: eigene Zeilen, keine anonymen Nutzer). Gäste
@@ -47,8 +48,8 @@ SDK `@yezun/konto`). Die App hat kein eigenes Login-Formular: Der Chip oben rech
 - **Offline:** Jedes erfolgreiche Laden/Speichern legt eine Kopie der Konto-Schrift in diesem Browser ab
   (`handwriting-glyphs-account-<user-id>`). Ohne Internet lädt die App diese Kopie – auch wenn die Sitzung offline
   nicht erneuert werden kann – und das Umwandeln funktioniert wie gewohnt. Neue Zeichen lassen sich offline nicht
-  speichern; geänderte Einstellungen werden beim nächsten Laden mit Internet ins Konto übertragen. Beim Abmelden
-  wird die Kopie gelöscht.
+  speichern; geänderte Einstellungen werden beim nächsten Laden mit Internet ins Konto übertragen. Nach dem
+  Abmelden (auch auf der Konto-Seite) löscht die App die Kopie, spätestens beim nächsten Öffnen mit Internet.
 
 ## Entwicklung
 
@@ -123,7 +124,7 @@ Reverse-engineered aus Goodnotes-6-Exporten; Details in den Kommentaren unter `s
 - Mit registriertem Konto werden nur die Schriftproben (Strich-Koordinaten pro Zeichen) und die genannten
   Einstellungen in der Datenbank des yezun.de-Kontos gespeichert, nur für dich lesbar (Row Level Security).
   Gast-Sitzungen speichern nichts auf dem Server. Für die Offline-Nutzung bleibt eine Kopie dieser Schriftproben im
-  Browser, bis du dich abmeldest.
+  Browser, bis du dich abmeldest und die App danach wieder geöffnet wird.
 - Beim Löschen des Kontos (Konto-Seite) werden alle Schriftdaten mitgelöscht. Lokale Daten lassen sich über die
   Website-Daten des Browsers entfernen.
 - Keine Tracker, keine Analyse, keine Drittanbieter-Skripte.

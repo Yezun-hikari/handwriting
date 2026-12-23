@@ -3,19 +3,19 @@
  *
  * - Registered user → glyphs in SupabaseGlyphStore, roaming settings in handwriting_settings.
  * - Guest (anonymous session) / signed out / backend not configured → LocalGlyphStore (this browser only).
+ * - Account that is not usable yet (email not confirmed, no username) → like a guest, with a hint what is missing.
  * - After a registered sign-in with local glyphs: offer to upload them (never overwriting account glyphs silently).
  */
 import type { AuthUser } from '@yezun/konto';
-import { accountCacheKey, CachedGlyphStore, type AccountGlyphStore } from '../store/cached.ts';
+import { accountCacheKey, cachedAccounts, CachedGlyphStore, type AccountGlyphStore, type AccountStorage } from '../store/cached.ts';
 import { describeStoreError } from '../store/errors.ts';
 import { glyphsToUpload, localFingerprint, needsDecision, planMerge, type MergePlan } from '../store/merge.ts';
 import type { RoamingSettings } from '../store/settings.ts';
 import { SupabaseSettingsStore, type RemoteSettingsStore } from '../store/supabase-settings.ts';
 import { SupabaseGlyphStore, type DbClient } from '../store/supabase.ts';
 import type { GlyphStore } from '../store/types.ts';
-import type { KeyValueStorage } from '../store/local.ts';
 
-export type AccountStatus = 'unconfigured' | 'signedOut' | 'guest' | 'registered';
+export type AccountStatus = 'unconfigured' | 'signedOut' | 'guest' | 'pending' | 'registered';
 
 export interface AccountState {
   status: AccountStatus;
@@ -26,7 +26,10 @@ export interface AccountState {
 export function stateFor(user: AuthUser | null, configured: boolean): AccountState {
   if (!configured) return { status: 'unconfigured' };
   if (!user) return { status: 'signedOut' };
-  if (user.isGuest || !user.username) return { status: 'guest', userId: user.id };
+  if (user.isGuest) return { status: 'guest', userId: user.id };
+  // without username: a Google account that has not chosen one yet; otherwise the email is not confirmed
+  if (!user.username) return { status: 'pending', userId: user.id };
+  if (user.status !== 'active') return { status: 'pending', userId: user.id, username: user.username };
   return { status: 'registered', userId: user.id, username: user.username };
 }
 
@@ -38,6 +41,8 @@ export function chipLabel(s: AccountState): string {
   switch (s.status) {
     case 'registered':
       return s.username!;
+    case 'pending':
+      return s.username ? `${s.username} (unbestätigt)` : 'Konto unvollständig';
     case 'guest':
       return 'Gast';
     default:
@@ -50,6 +55,8 @@ export function storageHintText(s: AccountState): string {
   switch (s.status) {
     case 'registered':
       return `Deine Schrift wird in deinem Konto „${s.username}“ gespeichert und ist auf allen Geräten verfügbar.`;
+    case 'pending':
+      return `${s.username ? 'Bitte bestätige zuerst deine E-Mail-Adresse' : 'Bitte wähle zuerst einen Benutzernamen'}. Bis dahin bleibt deine Schrift nur in diesem Browser.`;
     case 'guest':
       return 'Nur registrierte Konten können die Schrift im Konto speichern. Als Gast bleibt sie nur in diesem Browser – registriere dich über „Gast“ oben rechts.';
     case 'signedOut':
@@ -83,8 +90,10 @@ export interface AccountDeps {
     setSink(fn: ((s: RoamingSettings) => void) | null): void;
   };
   askMerge(plan: MergePlan): Promise<MergeDecision>;
-  /** Remembers merge decisions per account (localStorage). */
-  memory: KeyValueStorage;
+  /** Merge decisions and offline copies per account (localStorage). */
+  memory: AccountStorage;
+  /** False while it is not certain that this user is signed out (offline, or the session is still stored). */
+  signedOut(userId: string): boolean;
   onState(s: AccountState): void;
   onSettingsApplied(): void;
   notify(msg: string, kind: 'info' | 'error'): void;
@@ -148,10 +157,8 @@ export class AccountController {
   apply(user: AuthUser | null): void {
     const next = stateFor(user, this.d.configured);
     if (sameState(this.state, next)) return;
-    const prev = this.state;
-    // Signed out (or another user): this browser no longer keeps the offline copy of that account's glyphs.
-    if (prev?.status === 'registered' && prev.userId !== next.userId) this.forgetCache(prev.userId!);
     this.state = next;
+    this.forgetCaches(next.userId);
     const gen = ++this.gen;
     this.d.onState(next);
     this.idle = (next.status === 'registered' ? this.enterAccount(next.userId!, gen) : this.enterLocal()).catch((e) =>
@@ -167,9 +174,17 @@ export class AccountController {
     await this.d.setGlyphStore(this.d.localStore);
   }
 
-  private forgetCache(userId: string): void {
+  /**
+   * This browser keeps no offline copy of the glyphs of accounts that are signed out. Not tied to the previous state:
+   * signing out usually happens on the account page, while this app is not open. The copies hold nothing unsaved
+   * (CachedGlyphStore writes to the account first).
+   */
+  private forgetCaches(current: string | undefined): void {
+    if (!this.d.configured) return;
     try {
-      this.d.memory.setItem(accountCacheKey(userId), '');
+      for (const id of cachedAccounts(this.d.memory)) {
+        if (id !== current && this.d.signedOut(id)) this.d.memory.removeItem(accountCacheKey(id));
+      }
     } catch {
       /* ignore */
     }
