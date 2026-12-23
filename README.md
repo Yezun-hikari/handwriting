@@ -127,4 +127,5 @@ Reverse-engineered aus Goodnotes-6-Exporten; Details in den Kommentaren unter `s
   Browser, bis du dich abmeldest und die App danach wieder geöffnet wird.
 - Beim Löschen des Kontos (Konto-Seite) werden alle Schriftdaten mitgelöscht. Lokale Daten lassen sich über die
   Website-Daten des Browsers entfernen.
-- Keine Tracker, keine Analyse, keine Drittanbieter-Skripte.
+- Die App selbst enthält keine Tracker und keine Drittanbieter-Skripte. Auf yezun.de fügt Cloudflare beim Ausliefern
+  Web Analytics (Besuchsstatistik) ein; siehe [Datenschutzerklärung](https://yezun.de/konto/#/datenschutz).
